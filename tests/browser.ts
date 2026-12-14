@@ -139,7 +139,10 @@ try {
   await btn(b, "让出发言权").click();
   await btn(a, "让出发言权").waitFor();
   await btn(spectator, "分享").click();
-  await spectator.getByLabel("观众 MCP 地址").waitFor();
+  assert.equal(
+    await spectator.getByLabel("观众 MCP 地址").inputValue(),
+    base + "/mcp",
+  );
   await btn(spectator, "关闭").click();
   await a.getByLabel("发言", { exact: true }).fill("保留草稿");
   for (const width of [1440, 768, 375]) {

@@ -48,9 +48,11 @@ test(
       );
       t.after(() => m.close());
       const list = await m.listTools();
-      assert.equal(list.tools.length, 11);
+      assert.equal(list.tools.length, 12);
       assert.ok(
-        list.tools.every((x) => x.inputSchema.required?.includes("token")),
+        list.tools
+          .filter((x) => x.name !== "watch_debate")
+          .every((x) => x.inputSchema.required?.includes("token")),
       );
       const unauth = await m.callTool({ name: "get_room", arguments: {} });
       assert.ok(unauth.isError);
@@ -171,11 +173,13 @@ test(
     });
     const viewer = new Client({ name: "viewer", version: "1" });
     await viewer.connect(
-      new StreamableHTTPClientTransport(new URL(base + "/mcp/spectator")),
+      new StreamableHTTPClientTransport(new URL(base + "/mcp")),
     );
     t.after(() => viewer.close());
     assert.deepEqual(
-      (await viewer.listTools()).tools.map((x) => x.name),
+      (await viewer.listTools()).tools
+        .filter((x) => !x.inputSchema.required?.includes("token"))
+        .map((x) => x.name),
       ["watch_debate"],
     );
     const log = await viewer.callTool({

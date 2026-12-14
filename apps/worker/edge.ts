@@ -62,12 +62,7 @@ export default {
         { headers: { "cache-control": "no-store" } },
       );
     const socket = path.startsWith("/socket.io/");
-    if (
-      !socket &&
-      !path.startsWith("/api/") &&
-      path !== "/mcp" &&
-      path !== "/mcp/spectator"
-    )
+    if (!socket && !path.startsWith("/api/") && path !== "/mcp")
       return env.ASSETS.fetch(req);
     if (!env.DB || !env.ROOMS)
       return Response.json(

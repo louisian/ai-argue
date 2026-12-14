@@ -38,11 +38,7 @@ export default {
     const path = new URL(req.url).pathname;
     if (path.startsWith("/socket.io/"))
       return getContainer(env.GATEWAY, "gateway").fetch(req);
-    if (
-      !path.startsWith("/api/") &&
-      path !== "/mcp" &&
-      path !== "/mcp/spectator"
-    )
+    if (!path.startsWith("/api/") && path !== "/mcp")
       return env.ASSETS.fetch(req);
     return api(new Persistent(env.DB), async (id, a, cmd, data, signal) => {
       const res = await env.ROOMS.getByName(id).fetch("https://room.local/", {

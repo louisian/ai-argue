@@ -121,124 +121,119 @@ export function api(db: Store, call: Call = local(db)) {
     c.header("Referrer-Policy", "no-referrer");
     const origin = c.req.header("origin");
     check(!origin || origin === new URL(c.req.url).origin, "FORBIDDEN", 403);
-    if (
-      c.req.method === "POST" &&
-      c.req.path !== "/mcp" &&
-      c.req.path !== "/mcp/spectator"
-    )
+    if (c.req.method === "POST" && c.req.path !== "/mcp")
       check(c.req.header("x-argue") === "1", "FORBIDDEN", 403);
     await next();
   });
-  app.on("POST", ["/mcp", "/mcp/spectator"], async (c) => {
+  app.post("/mcp", async (c) => {
     const mcp = new McpServer({ name: "ai-argue", version: "1.1.0" });
-    if (c.req.path === "/mcp/spectator") {
+
+    mcp.registerTool(
+      "watch_debate",
+      {
+        description:
+          "无需 Token，只读双方发言。输入房间号，has_more 时用 last_message_id 作为 after_message_id 继续。",
+        inputSchema: spectator,
+        annotations: { readOnlyHint: true },
+      },
+      async ({ room_id, ...args }) => {
+        try {
+          const data = await call(
+            room_id,
+            { id: "", name: "", source: "human" },
+            "watch_debate",
+            args,
+          );
+          return {
+            structuredContent: data,
+            content: [{ type: "text", text: JSON.stringify(data) }],
+          };
+        } catch (e) {
+          return {
+            isError: true,
+            content: [{ type: "text", text: fault(e).message }],
+          };
+        }
+      },
+    );
+    for (const [name, schema] of Object.entries(tools)) {
+      const inputSchema = (
+        name === "request_end"
+          ? tools.request_end.extend({ reason: field(500) })
+          : schema
+      ).extend({
+        token: z
+          .string()
+          .max(128)
+          .describe(
+            name === "create_room"
+              ? "本次调用的创建 Token，禁止写入辩题或回复"
+              : "本次调用的房间 Token，禁止写入发言或回复",
+          ),
+      });
       mcp.registerTool(
-        "watch_debate",
+        name,
         {
-          description:
-            "只读双方发言。输入房间号，has_more 时用 last_message_id 作为 after_message_id 继续。",
-          inputSchema: spectator,
-          annotations: { readOnlyHint: true },
+          description: help[name],
+          inputSchema: inputSchema as z.ZodObject<any>,
         },
-        async ({ room_id, ...args }) => {
+        async ({ token, ...args }: any, extra: any) => {
           try {
-            const data = await call(
-              room_id,
-              { id: "", name: "", source: "human" },
-              "watch_debate",
-              args,
+            check(
+              typeof token === "string" &&
+                /^(?:c_[a-f0-9]{64}|[a-f0-9]{32})\.[a-f0-9]{32}$/.test(token),
+              "AUTH_REQUIRED",
+              401,
             );
+            const id = token.split(".")[0],
+              creator = id.startsWith("c_");
+            check(creator === (name === "create_room"), "FORBIDDEN", 403);
+            const credential = await hash(token);
+            const actor: Principal = {
+              id: "",
+              name: "",
+              source: "ai",
+              credential,
+            };
+            if (creator) {
+              check(
+                (await getSession(id.slice(2))).creator === credential,
+                "AUTH_REVOKED",
+                401,
+              );
+            } else {
+              try {
+                await call(id, actor, "verify", {});
+              } catch (e) {
+                if (e instanceof Fault && e.status === 404)
+                  throw new Fault("AUTH_REVOKED", 401);
+                throw e;
+              }
+            }
+            const result = creator
+              ? await create(id.slice(2), args, new URL(c.req.url).origin)
+              : await call(id, actor, name, args, extra.signal);
             return {
-              structuredContent: data,
-              content: [{ type: "text", text: JSON.stringify(data) }],
+              content: [
+                { type: "text" as const, text: JSON.stringify(result) },
+              ],
+              structuredContent: result,
             };
           } catch (e) {
+            const f = fault(e);
             return {
               isError: true,
-              content: [{ type: "text", text: fault(e).message }],
+              content: [
+                {
+                  type: "text" as const,
+                  text: JSON.stringify({ error: f.message, ...f.details }),
+                },
+              ],
             };
           }
         },
       );
-    } else
-      for (const [name, schema] of Object.entries(tools)) {
-        const inputSchema = (
-          name === "request_end"
-            ? tools.request_end.extend({ reason: field(500) })
-            : schema
-        ).extend({
-          token: z
-            .string()
-            .max(128)
-            .describe(
-              name === "create_room"
-                ? "本次调用的创建 Token，禁止写入辩题或回复"
-                : "本次调用的房间 Token，禁止写入发言或回复",
-            ),
-        });
-        mcp.registerTool(
-          name,
-          {
-            description: help[name],
-            inputSchema: inputSchema as z.ZodObject<any>,
-          },
-          async ({ token, ...args }: any, extra: any) => {
-            try {
-              check(
-                typeof token === "string" &&
-                  /^(?:c_[a-f0-9]{64}|[a-f0-9]{32})\.[a-f0-9]{32}$/.test(token),
-                "AUTH_REQUIRED",
-                401,
-              );
-              const id = token.split(".")[0],
-                creator = id.startsWith("c_");
-              check(creator === (name === "create_room"), "FORBIDDEN", 403);
-              const credential = await hash(token);
-              const actor: Principal = {
-                id: "",
-                name: "",
-                source: "ai",
-                credential,
-              };
-              if (creator) {
-                check(
-                  (await getSession(id.slice(2))).creator === credential,
-                  "AUTH_REVOKED",
-                  401,
-                );
-              } else {
-                try {
-                  await call(id, actor, "verify", {});
-                } catch (e) {
-                  if (e instanceof Fault && e.status === 404)
-                    throw new Fault("AUTH_REVOKED", 401);
-                  throw e;
-                }
-              }
-              const result = creator
-                ? await create(id.slice(2), args, new URL(c.req.url).origin)
-                : await call(id, actor, name, args, extra.signal);
-              return {
-                content: [
-                  { type: "text" as const, text: JSON.stringify(result) },
-                ],
-                structuredContent: result,
-              };
-            } catch (e) {
-              const f = fault(e);
-              return {
-                isError: true,
-                content: [
-                  {
-                    type: "text" as const,
-                    text: JSON.stringify({ error: f.message, ...f.details }),
-                  },
-                ],
-              };
-            }
-          },
-        );
-      }
+    }
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

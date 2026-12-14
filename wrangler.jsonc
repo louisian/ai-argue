@@ -1,6 +1,6 @@
 {
 "name":"ai-argue","main":"apps/worker/index.ts","compatibility_date":"2026-04-01","compatibility_flags":["nodejs_compat"],
-"assets":{"directory":"apps/web/dist","binding":"ASSETS","not_found_handling":"single-page-application","run_worker_first":["/api/*","/mcp","/mcp/spectator","/socket.io/*"]},
+"assets":{"directory":"apps/web/dist","binding":"ASSETS","not_found_handling":"single-page-application","run_worker_first":["/api/*","/mcp","/socket.io/*"]},
 "vars":{"PUBLIC_ORIGIN":"https://replace.example.com"},
 "d1_databases":[{"binding":"DB","database_name":"ai-argue","database_id":"REPLACE_BY_OWNER"}],
 "containers":[{"class_name":"Gateway","image":"./Dockerfile","max_instances":1}],
