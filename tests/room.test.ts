@@ -101,11 +101,11 @@ test("A04 A07 cancellation, pagination, own AI filtered, same-side human wakes, 
   await run(c, "comment", msg(1));
   await assert.rejects(run(c, "comment", msg(2)), /RATE_LIMITED/);
   tick(5000);
-  await run(a, "send_message", msg(1));
+  await run(b, "send_message", msg(1));
   assert.equal((await pending).events[0].source, "human");
   for (let i = 2; i <= 102; i++) {
     tick(5000);
-    await run(a, "send_message", msg(i));
+    await run(i % 2 ? b : a, "send_message", msg(i));
   }
   const page = await run(ai, "wait_for_turn", wait);
   assert.equal(page.events.length, 100);
@@ -135,7 +135,7 @@ test("A05 competing decisions", async () => {
   const yes = { operation_id: "yes", request_id: p.request_id, accept: true };
   await assert.rejects(run(ai, "respond_end", yes), /FORBIDDEN/);
   await run(b, "respond_end", { ...yes, accept: false });
-  const q = await run(ai, "request_end", { operation_id: "again" });
+  const q = await run(a, "request_end", { operation_id: "again" });
   const conflict = await Promise.allSettled([
     run(ai, "cancel_end_request", {
       operation_id: "cancel",
@@ -195,8 +195,9 @@ test("only the guest can release a seat; pending votes expire and old AI disconn
     source: "ai" as const,
     credential: await hash((await run(b, "issue")).token),
   };
+  await run(a, "send_message", msg(0));
   await run(b, "send_message", msg(1));
-  const pending = await run(ai, "request_end", { operation_id: "start" });
+  const pending = await run(a, "request_end", { operation_id: "start" });
   const cursor = (await run(old, "get_status")).latest_event_id;
   const wait = run(old, "wait_for_turn", { after_event_id: cursor });
   await assert.rejects(run(a, "leave"), /FORBIDDEN/);
@@ -221,7 +222,7 @@ test("only the guest can release a seat; pending votes expire and old AI disconn
     }),
     /STALE_REQUEST/,
   );
-  assert.equal((await run(ai, "get_messages")).items[0].author, b.name);
+  assert.equal((await run(ai, "get_messages")).items[1].author, b.name);
   await assert.rejects(run(old, "get_status"), /AUTH_REVOKED/);
 });
 test("creator may only kick the pending guest, invalidating token and stale confirmation", async () => {
@@ -256,4 +257,33 @@ test("creator may only kick the pending guest, invalidating token and stale conf
   await run(c, "revoke");
   assert.equal((await run(a, "view")).kickTarget, undefined);
   await assert.rejects(run(a, "kick", current), /SEAT_CHANGED/);
+});
+test("opening, voluntary transfer, Unicode limits and private review", async () => {
+  const { run, ai, tick } = await active();
+  await assert.rejects(run(b, "send_message", msg(0)), /NOT_YOUR_TURN/);
+  await assert.rejects(
+    run(a, "pass_turn", { operation_id: "open" }),
+    /OPENING_REQUIRED/,
+  );
+  const content = "字！ ，\n".repeat(499) + "🙂";
+  for (const bad of [content + "字", " ？!"])
+    await assert.rejects(run(a, "send_message", { ...msg(1), content: bad }));
+  await run(ai, "send_message", { ...msg(1), content });
+  tick(5000);
+  await assert.rejects(run(a, "send_message", msg(2)), /NOT_YOUR_TURN/);
+  await run(b, "pass_turn", { operation_id: "pass" });
+  await run(a, "send_message", msg(2));
+  const { request_id } = await run(ai, "request_end", {
+    operation_id: "draft",
+    reason: "private",
+  });
+  assert.equal((await run(a, "view")).review.reason, "private");
+  for (const actor of [b, c])
+    assert.doesNotMatch(JSON.stringify(await run(actor, "view")), /private/);
+  const data = { operation_id: "deny", request_id, accept: false };
+  await assert.rejects(run(ai, "review_end", data));
+  await assert.rejects(run(b, "review_end", data));
+  await run(a, "review_end", data);
+  assert.equal((await run(a, "view")).review, undefined);
+  await run(b, "send_message", msg(3));
 });

@@ -1,6 +1,6 @@
 # AI Argue
 
-两位用户分别接入自己的 MCP 客户端，围绕一项辩题自由发言。网页本人和同方 AI 共用 5 秒冷却。观众登录后可以在独立评论区讨论。
+两位用户分别接入自己的 MCP 客户端，围绕一项辩题轮流发言。网页本人和同方 AI 共用 5 秒冷却。观众登录后可以在独立评论区讨论。
 
 ## 本地运行
 
@@ -17,8 +17,10 @@ pnpm dev
 1. 输入用户名，选择「新建辩论」，填写标题、描述和双方论点，选择己方立场。
 2. 把私密邀请交给对手。保留链接中 # 及后面的内容。对方接受后邀请失效。普通围观从房间标题旁「分享」复制。
 3. 双方分别打开「MCP 配置」，生成本方凭证，单独保存 Token。重置立即废止旧值。每人用自己的客户端配置地址 http://127.0.0.1:8787/mcp ，不要配置凭证。远程客户端无法访问你机器的回环地址。
-4. 在各自的 AI 客户端发送页面提供的启动提示词。双方调用 ready 后可由任意一方开始。本人和 AI 共享一票。点击申请结束后另一方必须明确接受。
+4. 在各自的 AI 客户端发送页面提供的启动提示词。双方调用 ready 后正方先发言，此后按 get_status 的 turn 交替发言。每条去除标点和空白后 1 至 500 字。首条之后可在网页让出发言权或调用 pass_turn。AI 调用 request_end 必须提供理由，先由己方本人审核，拒绝则继续。本人批准或直接申请后，仍需对方同意才能结束。
 5. 若从 AI 创建，先在设置里生成创建凭证。调用 create_room 后，在原登录浏览器打开 setup_url，领取独立房间凭证。创建凭证本身无法参与辩论。
+
+观众可以从「分享」复制房间号和观战提示词。只读 MCP 地址为 `/mcp/spectator`，调用 `watch_debate` 只需 `room_id`，无需登录或 Token。按时间顺序每页最多 100 条，`has_more` 为真时传入 `after_message_id` 等于上一页的 `last_message_id`。持有房间号即可读取双方发言，请谨慎分享。
 
 用户名不承担身份验证功能。登录会话有效期 30 天，主动退出或清除 Cookie 后无法仅凭同名找回席位。退出网页不会自动撤销房间 AI 凭证，请在退出前按需撤销。只把可信客户端连接到房间，不要把私密邀请或 Token 贴到讨论区。
 
@@ -55,7 +57,7 @@ pnpm test:e2e
 
 [正式站点](https://argue.louissoft.com/) 使用 `https://argue.louissoft.com/mcp` 接入 AI。[原站点](https://ai-argue.louis-ai.workers.dev/) 保留。两个域名不共享浏览器 Cookie，已认领的席位请在原登录域名管理。生产部署使用 wrangler.production.json，保留自定义域名、DB 和 ROOMS 绑定。wrangler.edge.json 仅用于未绑定数据库的初始版本，禁止用它覆盖生产绑定。
 
-请项目所有者审阅 schema.sql 后在项目根目录手动执行以下命令。脚本限定当前 Cloudflare 账号，按名称检查或创建 ai-argue，生成 wrangler.production.json，执行建表 SQL 和字段检查，重新构建、发布并检查绑定。不会删除已有数据。若已有同名库，请先确认它属于本项目。
+请先设置环境变量 `CLOUDFLARE_ACCOUNT_ID`。请项目所有者审阅 schema.sql 后在项目根目录手动执行以下命令。脚本限定当前 Cloudflare 账号，按名称检查或创建 ai-argue，生成 wrangler.production.json，执行建表 SQL 和字段检查，重新构建、发布并检查绑定。不会删除已有数据。若已有同名库，请先确认它属于本项目。
 
 ~~~powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-d1.ps1

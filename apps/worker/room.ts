@@ -8,6 +8,7 @@ import {
   type Comment,
   type View,
   tools,
+  reviewEnd,
   opposite,
   send,
   field,
@@ -28,9 +29,10 @@ function kickTarget(r: Room, a: Actor) {
   return { side, revision: r.events, name: guest.name };
 }
 export function view(r: Room, a: Actor, now: number): View {
-  const { owner, invite, seats, ...rest } = r;
+  const { owner, invite, seats, reviews, ...rest } = r;
   return {
     ...rest,
+    review: reviews?.[findSide(r, a)!],
     server_now: now,
     creator: owner === a.id,
     kickTarget: kickTarget(r, a),
@@ -85,6 +87,19 @@ export class RoomService {
       );
       a.id = r.seats[s]!.user;
       a.name = r.seats[s]!.name;
+    }
+    if (!r.turn) {
+      const last = r.messages
+        ? (
+            await this.db.range<Entry>(
+              this.id + ":m:all:",
+              r.messages + 1,
+              undefined,
+              1,
+            )
+          )[0]
+        : undefined;
+      r.turn = last ? opposite(last.side) : "pro";
     }
     return r;
   }
@@ -152,6 +167,7 @@ export class RoomService {
               next_event_id: items.at(-1)?.event_id ?? cursor,
               has_more: events.length > 100,
               phase: r.phase,
+              turn: r.turn,
             };
           }
         }
@@ -200,6 +216,7 @@ export class RoomService {
         owner: a.id,
         seats: { [my_side]: seat(a) },
         phase: "waiting_opponent",
+        turn: "pro",
         invite: await hash(code),
         updated: now,
         events: 0,
@@ -228,6 +245,32 @@ export class RoomService {
       put(row(prefix + "e:", e.event_id), e);
       return e;
     };
+    if (cmd === "watch_debate") {
+      const list = await db.range<Entry>(
+        prefix + "m:all:",
+        undefined,
+        input.after_message_id ?? 0,
+        101,
+      );
+      const items = list
+        .slice(0, 100)
+        .map(({ message_id, side, content, at }) => ({
+          message_id,
+          side,
+          content,
+          at,
+        }));
+      return {
+        title: r.title,
+        pro_position: r.pro_position,
+        con_position: r.con_position,
+        phase: r.phase,
+        turn: r.turn,
+        items,
+        has_more: list.length > 100,
+        last_message_id: items.at(-1)?.message_id,
+      };
+    }
     if (cmd === "invite-options") {
       if (r.phase !== "waiting_opponent") return { mode: "watch" };
       return {
@@ -270,6 +313,7 @@ export class RoomService {
         event("end_cancelled", { request_id: r.pending.request_id });
         delete r.pending;
       }
+      delete r.reviews;
       delete r.seats[side];
       delete r.invite;
       if (r.phase !== "ended") r.phase = "waiting_opponent";
@@ -326,9 +370,12 @@ export class RoomService {
       }
       return { id: me!.user, name: me!.name };
     }
-    const schema = Object.hasOwn(tools, cmd)
-      ? tools[cmd as keyof typeof tools]
-      : undefined;
+    const schema =
+      cmd === "review_end" && a.source === "human"
+        ? reviewEnd
+        : Object.hasOwn(tools, cmd)
+          ? tools[cmd as keyof typeof tools]
+          : undefined;
     check(comment || schema, "UNKNOWN_COMMAND");
     const data: any = comment
       ? send
@@ -341,8 +388,10 @@ export class RoomService {
       : schema!.parse(input);
     const status = {
       phase: r.phase,
+      turn: r.turn,
       ready: { pro: !!r.seats.pro?.ready, con: !!r.seats.con?.ready },
       pending_end: r.pending,
+      review: r.reviews?.[side],
       server_now: now,
       next_allowed_at: me?.next,
       latest_event_id: r.events,
@@ -427,6 +476,10 @@ export class RoomService {
       );
     }
     let result: unknown;
+    if (cmd === "send_message" || cmd === "pass_turn") {
+      check(r.turn === side, "NOT_YOUR_TURN", 409);
+      r.turn = opposite(side);
+    }
     if (comment || cmd === "send_message") {
       const cool = prefix + "cool:" + a.id;
       const next = comment ? ((await db.read<number>(cool)) ?? 0) : me!.next;
@@ -453,20 +506,47 @@ export class RoomService {
         me!.next = now + 5000;
         result = {
           message_id: r.messages,
+          turn: r.turn,
           event_id: e.event_id,
           created_at: now,
           next_allowed_at: me!.next,
         };
       }
-    } else if (cmd === "request_end") {
+    } else if (cmd === "pass_turn") {
+      check(r.messages > 0, "OPENING_REQUIRED", 409);
+      const e = event("turn_passed");
+      result = { turn: r.turn, event_id: e.event_id };
+    } else if (cmd === "request_end" || cmd === "review_end") {
+      const review = r.reviews?.[side];
+      if (cmd === "review_end")
+        check(
+          review && review.request_id === data.request_id,
+          "STALE_REQUEST",
+          409,
+        );
       if (r.pending)
         throw new Fault("END_PENDING", 409, {
           request_id: r.pending.request_id,
         });
-      r.pending = { request_id: uid(), side, reason: data.reason };
-      r.phase = "end_pending";
-      event("end_requested", r.pending);
-      result = { ...r.pending, phase: r.phase };
+      if (a.source === "ai") {
+        const reason = field(500).parse(data.reason);
+        check(!review, "REVIEW_PENDING", 409);
+        const draft = { request_id: uid(), reason };
+        (r.reviews ??= {})[side] = draft;
+        result = { ...draft, phase: r.phase, awaiting_approval: true };
+      } else if (cmd === "review_end" && !data.accept) {
+        delete r.reviews![side];
+        result = { phase: r.phase, approved: false };
+      } else {
+        r.pending =
+          cmd === "review_end"
+            ? { ...review!, side }
+            : { request_id: uid(), side, reason: data.reason };
+        delete r.reviews;
+        r.phase = "end_pending";
+        event("end_requested", r.pending);
+        result = { ...r.pending, phase: r.phase };
+      }
     } else {
       check(
         r.pending && r.pending.request_id === data.request_id,

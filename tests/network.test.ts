@@ -48,7 +48,7 @@ test(
       );
       t.after(() => m.close());
       const list = await m.listTools();
-      assert.equal(list.tools.length, 10);
+      assert.equal(list.tools.length, 11);
       assert.ok(
         list.tools.every((x) => x.inputSchema.required?.includes("token")),
       );
@@ -67,7 +67,7 @@ test(
       description: "描述",
       pro_position: "正",
       con_position: "反",
-      my_side: "con",
+      my_side: "pro",
       request_id: "room",
     };
     const result = await creator("create_room", input);
@@ -81,7 +81,7 @@ test(
     let activeToken = token;
     const p = (name: string, args: any = {}) =>
       original(name, { token: activeToken, ...args });
-    assert.equal((await p("get_room")).my_side, "con");
+    assert.equal((await p("get_room")).my_side, "pro");
     await assert.rejects(p("get_room", { room_id: "other" }));
     await p("ready");
     await q("ready");
@@ -94,7 +94,7 @@ test(
     await assert.rejects(p("get_room"), /AUTH_REVOKED/);
     const rotated = (await a("issue", { id })).token;
     activeToken = rotated;
-    assert.equal((await p("get_room", { token: rotated })).my_side, "con");
+    assert.equal((await p("get_room", { token: rotated })).my_side, "pro");
 
     await assert.rejects(
       p("send_message", {
@@ -165,7 +165,35 @@ test(
       after_comment_id: 0,
     });
     assert.equal((await p("get_messages")).items.length, 2);
-    const req = await q("request_end", { operation_id: "request" });
+    const req = await q("request_end", {
+      operation_id: "request",
+      reason: "draft",
+    });
+    const viewer = new Client({ name: "viewer", version: "1" });
+    await viewer.connect(
+      new StreamableHTTPClientTransport(new URL(base + "/mcp/spectator")),
+    );
+    t.after(() => viewer.close());
+    assert.deepEqual(
+      (await viewer.listTools()).tools.map((x) => x.name),
+      ["watch_debate"],
+    );
+    const log = await viewer.callTool({
+      name: "watch_debate",
+      arguments: { room_id: id },
+    });
+    assert.deepEqual(
+      (log.structuredContent as any).items.map((x: any) => x.content),
+      ["hello", "reply"],
+    );
+    assert.doesNotMatch(JSON.stringify(log), /private|draft|token/);
+    const guest = await open(b, id);
+    const approval = await guest.emitWithAck("end:review", {
+      operation_id: "approve",
+      request_id: req.request_id,
+      accept: true,
+    });
+    assert.equal(approval.data.phase, "end_pending");
     const ack = await speaker.emitWithAck("end:respond", {
       operation_id: "accept",
       request_id: req.request_id,

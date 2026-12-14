@@ -15,6 +15,8 @@ const commands = new Map(
   Object.entries({
     "debate:send": "send_message",
     "comment:send": "comment",
+    "end:review": "review_end",
+    "debate:pass": "pass_turn",
     "end:request": "request_end",
     "end:respond": "respond_end",
     "end:cancel": "cancel_end_request",

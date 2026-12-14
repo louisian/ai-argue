@@ -651,3 +651,81 @@ code {
     left: 12px;
   }
 }
+.end-control {
+  margin-left: auto;
+  position: relative;
+}
+.review {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  right: 0;
+  width: min(320px, calc(100vw - 24px));
+  padding: 16px;
+  z-index: 5;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 10px 36px #0002;
+}
+.review p {
+  max-height: 28dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 12px 0;
+}
+.review .actions {
+  justify-content: flex-end;
+}
+.bubble,
+.comment {
+  transition:
+    background-color 0.45s,
+    box-shadow 0.45s;
+}
+.comment[data-unread],
+.bubble[data-unread] {
+  background: color-mix(in srgb, #f5b431 21%, var(--bg));
+  box-shadow: inset 3px 0 #dc9517;
+  border-radius: 10px;
+  color: inherit;
+}
+.spin {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  vertical-align: middle;
+  margin-inline: 3px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: rotate-wait 0.85s linear infinite;
+}
+.review,
+.modal,
+.sheet,
+[data-unread] {
+  animation: appear 0.2s ease-out;
+}
+@keyframes rotate-wait {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .review,
+  .modal,
+  .sheet,
+  .spin,
+  .comment,
+  .bubble {
+    animation: none;
+    transition: none;
+  }
+}

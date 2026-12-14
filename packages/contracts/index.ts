@@ -1,3 +1,4 @@
+import { speechLength, SPEECH_LIMIT } from "./limits";
 import { z } from "zod";
 export const key = z.string().regex(/^[\w-]{1,100}$/);
 export const field = (max: number) => z.string().trim().min(1).max(max);
@@ -13,9 +14,20 @@ export const create = z.strictObject({
 });
 export const send = z.strictObject({
   client_message_id: key,
-  content: field(16000),
+  content: field(16000).refine(
+    (v) => speechLength(v) > 0 && speechLength(v) <= SPEECH_LIMIT,
+  ),
 });
 const reason = field(500).optional();
+export const reviewEnd = z.strictObject({
+  operation_id: key,
+  request_id: key,
+  accept: z.boolean(),
+});
+export const spectator = z.strictObject({
+  room_id: z.string().regex(/^[a-f0-9]{32}$/),
+  after_message_id: z.number().int().nonnegative().optional(),
+});
 export const tools = {
   create_room: create,
   get_room: z.strictObject({}),
@@ -28,6 +40,7 @@ export const tools = {
     limit: z.number().int().min(1).max(100).optional(),
   }),
   send_message: send,
+  pass_turn: z.strictObject({ operation_id: key }),
   wait_for_turn: z.strictObject({
     after_event_id: z.number().int().nonnegative(),
     timeout: z.number().int().min(1).max(45).optional(),
@@ -80,13 +93,16 @@ export type Room = Topic & {
   seats: Partial<Record<Side, Seat>>;
   phase: Phase;
   invite?: string;
+  turn?: Side;
+  reviews?: Partial<Record<Side, { request_id: string; reason: string }>>;
   pending?: { request_id: string; side: Side; reason?: string };
   updated: number;
   events: number;
   comments: number;
   messages: number;
 };
-export type View = Omit<Room, "invite" | "owner" | "seats"> & {
+export type View = Omit<Room, "invite" | "owner" | "seats" | "reviews"> & {
+  review?: { request_id: string; reason: string };
   mine?: Side;
   kickTarget?: { side: Side; revision: number; name: string };
   creator: boolean;

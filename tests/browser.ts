@@ -126,12 +126,21 @@ try {
     },
   });
   await b.getByText(/通勤节省/).waitFor();
+  await b.locator(".bubble[data-unread]").first().waitFor();
   const draft = b.getByLabel("发言", { exact: true });
+  await draft.fill("字".repeat(501));
+  assert.ok(await btn(b, "发送发言").isDisabled());
   await draft.fill("异地沟通增加的时间也应该算进去。");
   await draft.dispatchEvent("keydown", { key: "Enter", isComposing: true });
   assert.ok(await draft.inputValue());
   await draft.press("Enter");
   await a.getByText(/异地沟通/).waitFor();
+  await btn(a, "让出发言权").click();
+  await btn(b, "让出发言权").click();
+  await btn(a, "让出发言权").waitFor();
+  await btn(spectator, "分享").click();
+  await spectator.getByLabel("观众 MCP 地址").waitFor();
+  await btn(spectator, "关闭").click();
   await a.getByLabel("发言", { exact: true }).fill("保留草稿");
   for (const width of [1440, 768, 375]) {
     await a.setViewportSize({ width, height: 820 });
@@ -161,10 +170,19 @@ try {
   await a.getByText(/异地沟通/).waitFor();
   await btn(a, "讨论区").click();
   await btn(a, "关闭").click();
-  await one.callTool({ name: "request_end", arguments: { operation_id: "e" } });
+  await one.callTool({
+    name: "request_end",
+    arguments: { operation_id: "e", reason: "总结完毕" },
+  });
+  await a.getByText("总结完毕").waitFor();
+  await btn(a, "同意").click();
   await btn(b, "拒绝").click();
   await btn(b, "申请结束").waitFor();
-  await two.callTool({ name: "request_end", arguments: { operation_id: "f" } });
+  await two.callTool({
+    name: "request_end",
+    arguments: { operation_id: "f", reason: "观点已充分" },
+  });
+  await btn(b, "同意").click();
   await btn(a, "同意结束").click();
   await b.getByText(/双方已同意/).waitFor();
   await a.setViewportSize({ width: 1440, height: 900 });
