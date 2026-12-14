@@ -63,7 +63,10 @@ test(
         return o;
       };
     }
-    const creator = await connect((await a("creator")).token);
+    const issued = await a("creator");
+    assert.equal((await a("reveal")).token, issued.token);
+    assert.ok(issued.expires - Date.now() <= 86400000);
+    const creator = await connect(issued.token);
     const input = {
       title: "题",
       description: "描述",
@@ -78,6 +81,13 @@ test(
     await assert.rejects(c("issue", { id }), /FORBIDDEN/);
     await b("accept", { invite: result.invite_url.split("#").at(-1) });
     const token = (await a("issue", { id })).token;
+    assert.equal((await a("reveal", { id })).token, token);
+    await assert.rejects(c("reveal", { id }), /FORBIDDEN/);
+    assert.doesNotMatch(
+      JSON.stringify(await a("tokens")),
+      /nonce|hash|\.\w{32}/,
+    );
+    assert.doesNotMatch(JSON.stringify(await b("view", { id })), /nonce|hash/);
     const original = await connect(token),
       q = await connect((await b("issue", { id })).token);
     let activeToken = token;
@@ -93,6 +103,7 @@ test(
       /AUTH_REVOKED/,
     );
     await a("revoke", { id });
+    await assert.rejects(a("reveal", { id }), /AUTH_REVOKED/);
     await assert.rejects(p("get_room"), /AUTH_REVOKED/);
     const rotated = (await a("issue", { id })).token;
     activeToken = rotated;
@@ -204,6 +215,23 @@ test(
       accept: true,
     });
     assert.equal(ack.data.phase, "ended");
+    await assert.rejects(p("get_room"), /AUTH_REVOKED/);
+    await assert.rejects(q("get_status"), /AUTH_REVOKED/);
+    await assert.rejects(a("reveal", { id }), /AUTH_REVOKED/);
+    assert.equal(
+      (await a("tokens")).rooms.find((r: any) => r.id === id).state,
+      "closed",
+    );
+    const real = Date.now;
+    try {
+      Date.now = () => issued.expires - 1;
+      assert.equal((await a("reveal")).token, issued.token);
+      Date.now = () => issued.expires;
+      await assert.rejects(a("reveal"), /AUTH_REVOKED/);
+      await assert.rejects(creator("create_room", input), /AUTH_REVOKED/);
+    } finally {
+      Date.now = real;
+    }
     assert.equal(leaked, false);
     resumed.disconnect();
     await c("logout");

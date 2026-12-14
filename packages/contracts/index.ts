@@ -64,6 +64,7 @@ export type Seat = {
   everVerified?: boolean;
   next: number;
   hash?: string;
+  nonce?: string;
 };
 export type Phase =
   "waiting_opponent" | "waiting_ready" | "active" | "end_pending" | "ended";
@@ -97,6 +98,8 @@ export type Room = Topic & {
   reviews?: Partial<Record<Side, { request_id: string; reason: string }>>;
   pending?: { request_id: string; side: Side; reason?: string };
   updated: number;
+  idleDeadline?: number;
+  idleClosed?: boolean;
   events: number;
   comments: number;
   messages: number;
@@ -104,9 +107,10 @@ export type Room = Topic & {
 export type View = Omit<Room, "invite" | "owner" | "seats" | "reviews"> & {
   review?: { request_id: string; reason: string };
   mine?: Side;
+  tokenState?: "active" | "legacy" | "none" | "closed";
   kickTarget?: { side: Side; revision: number; name: string };
   creator: boolean;
-  seats: Partial<Record<Side, Omit<Seat, "user" | "hash">>>;
+  seats: Partial<Record<Side, Omit<Seat, "user" | "hash" | "nonce">>>;
   server_now: number;
 };
 export type Result<T> =

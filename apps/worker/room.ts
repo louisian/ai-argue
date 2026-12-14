@@ -15,6 +15,20 @@ import {
   key,
 } from "../../packages/contracts";
 import { check, Fault, hash, uid, row, type Store, type Change } from "./store";
+const IDLE = 15 * 60_000;
+function closeRoom(r: Room) {
+  r.phase = "ended";
+  delete r.pending;
+  delete r.reviews;
+  delete r.invite;
+  for (const seat of Object.values(r.seats)) {
+    delete seat.hash;
+    delete seat.nonce;
+    seat.verified = false;
+  }
+}
+// Clock-driven closure must invalidate a socket snapshot even without a database write.
+const revision = (r: Room, v: number) => v * 2 + Number(!!r.idleClosed);
 export type Principal = Actor & { credential?: string };
 export const findSide = (r: Room, a: Actor) =>
   (["pro", "con"] as const).find((s) => r.seats[s]?.user === a.id);
@@ -30,15 +44,26 @@ function kickTarget(r: Room, a: Actor) {
 }
 export function view(r: Room, a: Actor, now: number): View {
   const { owner, invite, seats, reviews, ...rest } = r;
+  const mine = findSide(r, a),
+    own = mine && seats[mine];
   return {
     ...rest,
+    tokenState: own
+      ? r.phase === "ended"
+        ? "closed"
+        : !own.hash
+          ? "none"
+          : own.nonce
+            ? "active"
+            : "legacy"
+      : undefined,
     review: reviews?.[findSide(r, a)!],
     server_now: now,
     creator: owner === a.id,
     kickTarget: kickTarget(r, a),
     mine: findSide(r, a),
     seats: Object.fromEntries(
-      Object.entries(seats).map(([k, { user, hash, ...v }]) => [k, v]),
+      Object.entries(seats).map(([k, { user, hash, nonce, ...v }]) => [k, v]),
     ),
   };
 }
@@ -76,6 +101,23 @@ export class RoomService {
   async load(a: Principal) {
     const r = await this.db.read<Room>("room:" + this.id);
     check(r, "NOT_FOUND", 404);
+    if (!r.turn || r.idleDeadline === undefined) {
+      const last = r.messages
+        ? (
+            await this.db.range<Entry>(
+              this.id + ":m:all:",
+              r.messages + 1,
+              undefined,
+              1,
+            )
+          )[0]
+        : undefined;
+      r.turn ??= last ? opposite(last.side) : "pro";
+      r.idleDeadline ??= (last?.at ?? r.updated) + IDLE;
+    }
+    if (r.phase !== "ended" && this.clock() >= r.idleDeadline)
+      r.idleClosed = true;
+    if (r.idleClosed || r.phase === "ended") closeRoom(r);
     if (a.source === "ai") {
       const s = (["pro", "con"] as const).find(
         (x) => r.seats[x]?.hash === a.credential,
@@ -87,19 +129,6 @@ export class RoomService {
       );
       a.id = r.seats[s]!.user;
       a.name = r.seats[s]!.name;
-    }
-    if (!r.turn) {
-      const last = r.messages
-        ? (
-            await this.db.range<Entry>(
-              this.id + ":m:all:",
-              r.messages + 1,
-              undefined,
-              1,
-            )
-          )[0]
-        : undefined;
-      r.turn = last ? opposite(last.side) : "pro";
     }
     return r;
   }
@@ -126,7 +155,8 @@ export class RoomService {
           if (
             r.events > cursor ||
             r.comments > input.after_comment_id ||
-            input.version !== (await this.db.read("v:" + this.id)) ||
+            input.version !==
+              revision(r, (await this.db.read<number>("v:" + this.id)) ?? 0) ||
             expired
           )
             return { changed: !expired };
@@ -171,7 +201,16 @@ export class RoomService {
             };
           }
         }
-        timer = setTimeout(wake, Math.max(1, end - Date.now()));
+        timer = setTimeout(
+          wake,
+          Math.max(
+            1,
+            Math.min(
+              end - Date.now(),
+              r.phase === "ended" ? Infinity : r.idleDeadline! - this.clock(),
+            ),
+          ),
+        );
         await changed;
       } finally {
         clearTimeout(timer);
@@ -219,6 +258,7 @@ export class RoomService {
         turn: "pro",
         invite: await hash(code),
         updated: now,
+        idleDeadline: now + IDLE,
         events: 0,
         comments: 0,
         messages: 0,
@@ -337,7 +377,7 @@ export class RoomService {
       const { before, after_event_id, after_comment_id } = input;
       return {
         room: view(r, a, now),
-        version,
+        version: revision(r, version),
         events: await db.range<Entry>(
           prefix + "e:",
           before ?? r.events + 1,
@@ -354,8 +394,15 @@ export class RoomService {
     }
     const comment = cmd === "comment";
     if (!comment) check(me && mine, "FORBIDDEN", 403);
+    if (cmd === "token_nonce") {
+      check(a.source === "human" && me?.hash && me.nonce, "AUTH_REVOKED", 403);
+      return { nonce: me.nonce };
+    }
     if (cmd === "issue" || cmd === "revoke") {
-      const token = id + "." + uid();
+      check(a.source === "human", "FORBIDDEN", 403);
+      check(r.phase !== "ended", "DEBATE_ENDED", 409);
+      const token = input.token ?? id + "." + uid();
+      me!.nonce = cmd === "issue" ? input.nonce : undefined;
       me!.hash = cmd === "issue" ? await hash(token) : undefined;
       if (me!.verified) me!.everVerified = true;
       me!.verified = false;
@@ -503,6 +550,7 @@ export class RoomService {
         });
         for (const channel of [side, "all"])
           put(row(prefix + "m:" + channel + ":", r.messages), e);
+        r.idleDeadline = now + IDLE;
         me!.next = now + 5000;
         result = {
           message_id: r.messages,
@@ -560,7 +608,8 @@ export class RoomService {
         : data.accept
           ? "debate_ended"
           : "end_rejected";
-      r.phase = decision === "debate_ended" ? "ended" : "active";
+      if (decision === "debate_ended") closeRoom(r);
+      else r.phase = "active";
       delete r.pending;
       event(decision, { request_id: data.request_id, reason: data.reason });
       result = { request_id: data.request_id, decision, phase: r.phase };

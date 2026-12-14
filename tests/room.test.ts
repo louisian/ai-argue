@@ -57,7 +57,7 @@ test("A01 private invitation, concurrent claims, replay", async () => {
   assert.equal((await run(c, "view")).invite, undefined);
 });
 test("A03 A08 independent time boundaries, retry after restart", async () => {
-  const { run, ai, tick, db } = await active();
+  const { run, ai, tick, db, room } = await active();
   const sent = await Promise.allSettled(
     [ai, a, b].map((x, i) => run(x, "send_message", msg(i))),
   );
@@ -72,7 +72,7 @@ test("A03 A08 independent time boundaries, retry after restart", async () => {
   );
   tick(1);
   await run(a, "send_message", msg(4));
-  const again = new RoomService(db, "room");
+  const again = new RoomService(db, "room", room.clock);
   assert.equal((await again.execute(ai, "send_message", msg(0))).message_id, 1);
   await assert.rejects(
     run(ai, "send_message", { ...msg(0), content: "different" }),
@@ -286,4 +286,41 @@ test("opening, voluntary transfer, Unicode limits and private review", async () 
   await run(a, "review_end", data);
   assert.equal((await run(a, "view")).review, undefined);
   await run(b, "send_message", msg(3));
+});
+test("only debate messages renew the deadline, even during end voting", async () => {
+  const { run, tick, ai, room, db } = await active();
+  tick(899999);
+  await run(ai, "send_message", msg(1));
+  tick(895000);
+  await run(b, "pass_turn", { operation_id: "give" });
+  await run(c, "comment", msg(2));
+  await run(a, "request_end", { operation_id: "pending" });
+  tick(4999);
+  const snap = await run(a, "sync");
+  assert.equal(snap.room.phase, "end_pending");
+  tick(1);
+  const update = await run(a, "watch", {
+    version: snap.version,
+    after_comment_id: 1,
+    after_event_id: snap.room.events,
+  });
+  assert.equal(update.changed, true);
+  const v = await new RoomService(db, "room", room.clock).execute(a, "view");
+  assert.equal(v.phase, "ended");
+  assert.equal(v.idleClosed, true);
+  assert.equal(v.pending, undefined);
+  await assert.rejects(run(ai, "get_status"), /AUTH_REVOKED/);
+  await assert.rejects(run(a, "issue"), /DEBATE_ENDED/);
+  await assert.rejects(run(a, "send_message", msg(3)), /DEBATE_ENDED/);
+  await run(c, "comment", msg(4));
+  assert.equal((await run(c, "watch_debate")).items.length, 1);
+  assert.equal((await run(c, "sync")).comments.length, 2);
+});
+test("unused rooms expire from creation, accepting cannot extend them", async () => {
+  const { run, created, tick } = await init();
+  tick(890000);
+  await run(b, "accept", created);
+  tick(10000);
+  assert.equal((await run(a, "view")).phase, "ended");
+  await assert.rejects(run(b, "issue"), /DEBATE_ENDED/);
 });

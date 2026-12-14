@@ -40,7 +40,12 @@ async function login(name: string, url = base, choice?: string) {
     await p.locator(".loading-room").waitFor({ state: "detached" });
   } else await p.goto(url);
   if (choice) await btn(p, choice).click();
-  if (name === "小林") await p.screenshot({ path: "artifacts/login.png" });
+  if (name === "小林") {
+    await btn(p, "新手入门").click();
+    await p.getByRole("tab", { name: "配置 MCP" }).waitFor();
+    await btn(p, "关闭").click();
+    await p.screenshot({ path: "artifacts/login.png" });
+  }
   await p.locator("input").first().fill(name);
   await btn(p, "继续").click();
   return p;
@@ -96,6 +101,24 @@ async function ready(p: Page) {
 }
 try {
   const a = await login("小林");
+  await btn(a, "新手入门").click();
+  await a.getByRole("tab", { name: "参加辩论" }).click();
+  await a.getByText("wait_for_turn", { exact: true }).waitFor();
+  await a.waitForTimeout(350);
+  await a.locator(".guide-modal").screenshot({ path: "artifacts/guide.png" });
+  await a.setViewportSize({ width: 375, height: 820 });
+  await a.getByRole("tab", { name: "围观讨论" }).click();
+  await a.getByText("watch_debate", { exact: true }).waitFor();
+  assert.ok(
+    await a
+      .locator(".guide-modal")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  );
+  await a
+    .locator(".guide-modal")
+    .screenshot({ path: "artifacts/guide-mobile.png" });
+  await btn(a, "关闭").click();
+  await a.setViewportSize({ width: 1440, height: 900 });
   await btn(a, "创建房间 MCP").click();
   await checkInstaller(a);
   assert.match(
@@ -115,6 +138,17 @@ try {
   const invite = await a.locator("input[readonly]").inputValue();
   await btn(a, "配置我的 MCP").click();
   const one = await ready(a);
+  await btn(a, "设置").click();
+  await btn(a, "查看").waitFor();
+  await a.waitForTimeout(350);
+  await a.locator(".modal").screenshot({ path: "artifacts/tokens.png" });
+  await btn(a, "查看").click();
+  assert.match(
+    await a.getByLabel("当前 Token").inputValue(),
+    /^[a-f0-9]{32}\.[a-f0-9]{32}$/,
+  );
+  await btn(a, "隐藏").click();
+  await btn(a, "关闭").click();
   const early = await login("先观战", invite, "仅观战");
   await early.getByLabel("评论", { exact: true }).waitFor();
   await early.goto(invite);

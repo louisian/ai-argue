@@ -53,8 +53,35 @@ type Session = {
   actor: Actor;
   expires: number;
   creator?: string;
+  creatorNonce?: string;
+  creatorExpires?: number;
   rooms: string[];
 };
+const DAY = 86400000;
+// Legacy sessions have no issue time. Bound their lifetime by session creation.
+export const creatorExpiry = (u: Session) =>
+  u.creatorExpires ?? u.expires - 29 * DAY;
+const hasCreator = (u: Session) => !!u.creator && creatorExpiry(u) > Date.now();
+async function derive(raw: string, scope: string, nonce: string) {
+  const enc = new TextEncoder();
+  const k = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(raw),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const bytes = new Uint8Array(
+    await crypto.subtle.sign("HMAC", k, enc.encode(scope + ":" + nonce)),
+  );
+  return (
+    scope +
+    "." +
+    Array.from(bytes.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join(
+      "",
+    )
+  );
+}
 const help: Record<string, string> = {
   create_room:
     "创建辩论，分别返回公开链接和私密邀请。保持 request_id 用于重试。",
@@ -196,8 +223,9 @@ export function api(db: Store, call: Call = local(db)) {
               credential,
             };
             if (creator) {
+              const owner = await getSession(id.slice(2));
               check(
-                (await getSession(id.slice(2))).creator === credential,
+                hasCreator(owner) && owner.creator === credential,
                 "AUTH_REVOKED",
                 401,
               );
@@ -324,7 +352,8 @@ export function api(db: Store, call: Call = local(db)) {
           : value,
       );
     }
-    const s = await hash(getCookie(c, "argue") ?? ""),
+    const raw = getCookie(c, "argue") ?? "",
+      s = await hash(raw),
       u = await getSession(s),
       a = u.actor;
     if (cmd === "logout") {
@@ -334,22 +363,53 @@ export function api(db: Store, call: Call = local(db)) {
       deleteCookie(c, "argue", { path: "/" });
       return c.json({});
     }
-    if (cmd === "me") return c.json({ name: a.name, hasCreator: !!u.creator });
-    if (cmd === "rooms") {
+    if (cmd === "me")
+      return c.json({ name: a.name, hasCreator: hasCreator(u) });
+    if (cmd === "rooms" || cmd === "tokens") {
       const list: View[] = await Promise.all(
         u.rooms.map((id) => call(id, a, "view", {})),
       );
-      return c.json(
-        list.sort((x, y) => y.updated - x.updated || x.id.localeCompare(y.id)),
-      );
+      list.sort((x, y) => y.updated - x.updated || x.id.localeCompare(y.id));
+      if (cmd === "tokens")
+        return c.json({
+          now: Date.now(),
+          creator: {
+            state: !u.creator
+              ? "none"
+              : !hasCreator(u)
+                ? "expired"
+                : u.creatorNonce
+                  ? "active"
+                  : "legacy",
+            expires: u.creator ? creatorExpiry(u) : undefined,
+          },
+          rooms: list
+            .filter((v) => v.mine)
+            .map((v) => ({
+              id: v.id,
+              title: v.title,
+              side: v.mine,
+              state: v.tokenState,
+              expires: v.idleDeadline,
+            })),
+        });
+      return c.json(list);
     }
     if (cmd === "creator") {
-      const token = "c_" + s + "." + uid(),
+      const nonce = uid(),
+        token = await derive(raw, "c_" + s, nonce),
+        expires = Math.min(u.expires, Date.now() + DAY),
         digest = await hash(token);
       await change(s, (x) => {
         x.creator = body.revoke ? undefined : digest;
+        x.creatorNonce = body.revoke ? undefined : nonce;
+        x.creatorExpires = body.revoke ? undefined : expires;
       });
-      return c.json(body.revoke ? {} : { token });
+      return c.json(body.revoke ? {} : { token, expires });
+    }
+    if (cmd === "reveal" && body.id === undefined) {
+      check(hasCreator(u) && u.creatorNonce, "AUTH_REVOKED", 403);
+      return c.json({ token: await derive(raw, "c_" + s, u.creatorNonce) });
     }
     if (cmd === "create") return c.json(await create(s, body, origin));
     if (cmd === "accept" || cmd === "preview") {
@@ -360,6 +420,15 @@ export function api(db: Store, call: Call = local(db)) {
       return c.json(result);
     }
     const id = key.parse(body.id);
+    if (cmd === "reveal") {
+      const { nonce } = await call(id, a, "token_nonce", {});
+      return c.json({ token: await derive(raw, id, nonce) });
+    }
+    if (cmd === "issue") {
+      const nonce = uid(),
+        token = await derive(raw, id, nonce);
+      return c.json(await call(id, a, "issue", { nonce, token }));
+    }
     if (cmd === "ticket") {
       await call(id, a, "view", {});
       if (!u.rooms.includes(id)) await visit(s, id);
@@ -371,9 +440,7 @@ export function api(db: Store, call: Call = local(db)) {
       return c.json({ ticket });
     }
     check(
-      ["issue", "revoke", "invite", "view", "sync", "leave", "kick"].includes(
-        cmd,
-      ),
+      ["revoke", "invite", "view", "sync", "leave", "kick"].includes(cmd),
       "NOT_FOUND",
       404,
     );
