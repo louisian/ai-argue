@@ -1,0 +1,9 @@
+node_modules/
+.agents/
+wrangler.production.json
+dist/
+.wrangler/
+.env*
+.dev.vars*
+*.log
+artifacts/

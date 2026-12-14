@@ -1,0 +1,8 @@
+**/node_modules
+**/dist
+.env*
+.dev.vars*
+artifacts
+.wrangler
+.agents
+openspec

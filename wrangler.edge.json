@@ -1,0 +1,20 @@
+{
+  "name": "ai-argue",
+  "main": "apps/worker/edge.ts",
+  "workers_dev": true,
+  "routes": [{ "pattern": "argue.louissoft.com", "custom_domain": true }],
+  "compatibility_date": "2026-04-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "assets": {
+    "directory": "apps/web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*",
+      "/mcp",
+      "/socket.io/*"
+    ]
+  }
+}

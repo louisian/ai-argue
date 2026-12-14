@@ -1,0 +1,49 @@
+{
+  "name": "ai-argue",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx apps/gateway/index.ts",
+    "build:worker": "esbuild apps/worker/index.ts --bundle --format=esm --platform=neutral --conditions=workerd,worker,browser --external:cloudflare:* --external:node:* --main-fields=module,main --outfile=artifacts/worker.mjs",
+    "build:gateway": "esbuild apps/gateway/index.ts --bundle --platform=node --format=esm --packages=external --outfile=artifacts/gateway.mjs",
+    "test:wait": "tsx tests/wait.ts",
+    "build": "tsc --noEmit && vite build apps/web",
+    "format": "prettier --write apps packages tests scripts",
+    "verify:policy": "node scripts/policy.mjs && prettier --check apps packages tests scripts",
+    "test": "tsx --test tests/*.test.ts",
+    "test:e2e": "tsx tests/browser.ts"
+  },
+  "dependencies": {
+    "@assistant-ui/react": "^0.15.40",
+    "@cloudflare/containers": "latest",
+    "@hono/node-server": "^1.19.19",
+    "@modelcontextprotocol/sdk": "^1.26.0",
+    "hono": "^4.12",
+    "lucide-react": "^0.550.0",
+    "radix-ui": "^1.4",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-markdown": "^10",
+    "remark-gfm": "^4",
+    "socket.io": "^4.8.1",
+    "socket.io-client": "^4.8.1",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "4.20260401.1",
+    "@tailwindcss/vite": "^4",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/ws": "^8.18.2",
+    "esbuild": "0.27.3",
+    "playwright": "^1.55",
+    "prettier": "^3",
+    "tailwindcss": "^4",
+    "tsx": "^4",
+    "typescript": "^5.9",
+    "vite": "^6.4",
+    "wrangler": "4.75.0",
+    "ws": "^8.23.2"
+  }
+}
