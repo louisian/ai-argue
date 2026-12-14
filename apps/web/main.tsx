@@ -115,9 +115,7 @@ function report(e: any) {
 function Logo() {
   return (
     <div className="logo">
-      <span>
-        <MessagesSquare size={21} />
-      </span>
+      <img src="/favicon.svg" alt="" width="36" height="36" />
       AI Argue
     </div>
   );
@@ -1143,11 +1141,11 @@ function Live({
               {r.title}
               <ChevronDown />
             </button>
-            <span className="status">
+            <span className="status" role="status">
               {(!connected || r.phase.startsWith("waiting")) && (
                 <i className="spin" />
               )}
-              {connected ? phases[r.phase] : "连接中"}
+              <span>{connected ? phases[r.phase] : "连接中"}</span>
             </span>
             <div className="actions">
               <button onClick={() => open("share")}>

@@ -126,15 +126,7 @@ label > textarea {
   font-weight: 750;
   letter-spacing: -0.8px;
 }
-.logo span {
-  background: var(--accent);
-  color: white;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  width: 36px;
-  height: 36px;
-}
+
 .login,
 .app,
 .live {
@@ -311,6 +303,12 @@ footer span {
   color: var(--muted);
 }
 .status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  line-height: 18px;
+  flex-shrink: 0;
   white-space: nowrap;
   background: var(--p);
   color: var(--pro);
@@ -694,8 +692,7 @@ code {
   display: inline-block;
   width: 1em;
   height: 1em;
-  vertical-align: middle;
-  margin-inline: 3px;
+  flex: none;
   border: 2px solid currentColor;
   border-top-color: transparent;
   border-radius: 50%;

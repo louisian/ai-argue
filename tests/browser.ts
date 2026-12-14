@@ -204,6 +204,33 @@ try {
   await a.locator(".center .feed .ghost-feed").waitFor();
   await a.waitForTimeout(400);
   await a.screenshot({ path: "artifacts/skeleton-mobile.png" });
+  await a.setViewportSize({ width: 1440, height: 900 });
+  const badge = a.locator("header .status");
+  await badge.getByText("连接中").waitFor();
+  await a.emulateMedia({ reducedMotion: "reduce" });
+  const bounds = await badge.evaluate((el) =>
+    [el, el.querySelector("i")!, el.querySelector("span")!].map((x) =>
+      x.getBoundingClientRect().toJSON(),
+    ),
+  );
+  const [outer, icon, label] = bounds;
+  for (const box of [icon, label])
+    assert.ok(
+      Math.abs(box.y + box.height / 2 - outer.y - outer.height / 2) < 1,
+    );
+  assert.ok(Math.abs(icon.left + label.right - outer.left - outer.right) < 2);
+  assert.equal(
+    await a.locator('link[rel="icon"]').getAttribute("href"),
+    "/favicon.svg",
+  );
+  await a
+    .locator(".logo img")
+    .first()
+    .evaluate((el) => (el as HTMLImageElement).decode());
+  await a.waitForTimeout(350);
+  await badge.screenshot({ path: "artifacts/connecting.png" });
+  await a.emulateMedia({ reducedMotion: "no-preference" });
+  await a.setViewportSize({ width: 375, height: 820 });
   resume();
   await a.getByText(/异地沟通/).waitFor();
   assert.equal(await a.locator(".ghost-feed").count(), 0);
