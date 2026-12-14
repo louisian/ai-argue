@@ -255,7 +255,8 @@ function Login({
     mode === "watch" ? "watch" : undefined,
   );
   const selecting = mode === "choose" && !choice;
-  const [name, set] = useState("");
+  const [name, set] = useState(""),
+    [submitting, submit] = useState(false);
   return (
     <main className="login">
       <section>
@@ -273,10 +274,12 @@ function Login({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!selecting)
-            api("login", { name })
-              .then(() => done(choice))
-              .catch(report);
+          if (selecting || submitting) return;
+          submit(true);
+          api("login", { name })
+            .then(() => done(choice))
+            .catch(report)
+            .finally(() => submit(false));
         }}
       >
         <div className="mobileLogo">
@@ -307,8 +310,8 @@ function Login({
               value={name}
               onChange={(e) => set(e.target.value)}
             />
-            <button className="primary" disabled={!name.trim()}>
-              继续 <ArrowRight />
+            <button className="primary" disabled={submitting || !name.trim()}>
+              继续 {submitting ? <i className="spin" /> : <ArrowRight />}
             </button>
             {mode === "choose" && (
               <button
@@ -401,7 +404,7 @@ function Create({ opened }: { opened: (data: any) => void }) {
         ))}
       </div>
       <button className="primary" disabled={busy}>
-        创建房间 <ArrowRight />
+        创建房间 {busy ? <i className="spin" /> : <ArrowRight />}
       </button>
     </form>
   );
@@ -681,6 +684,70 @@ const Thread = React.memo(function Thread({ items }: { items: Entry[] }) {
     </AssistantRuntimeProvider>
   );
 });
+function Skeleton({ className = "" }: { className?: string }) {
+  return <div aria-hidden="true" className={"skeleton " + className} />;
+}
+function MessageSkeleton({ compact = false }: { compact?: boolean }) {
+  return (
+    <div
+      className={"ghost-feed" + (compact ? " compact-feed" : "")}
+      role="status"
+      aria-label={compact ? "正在加载评论" : "正在加载发言"}
+      aria-busy="true"
+    >
+      {[0, 1, 2, 3].map((i) => (
+        <div className="ghost-message" key={i}>
+          <Skeleton className="ghost-name" />
+          <Skeleton className="ghost-text" />
+          {i !== 1 && <Skeleton className="ghost-line" />}
+        </div>
+      ))}
+    </div>
+  );
+}
+function RoomSkeleton() {
+  return (
+    <div
+      className="live loading-room"
+      role="status"
+      aria-label="正在加载房间"
+      aria-busy="true"
+    >
+      <div className="center">
+        <header>
+          <Skeleton className="ghost-title" />
+          <Skeleton className="ghost-action" />
+        </header>
+        <div className="ghost-sides">
+          <Skeleton />
+          <Skeleton />
+        </div>
+        <MessageSkeleton />
+        <footer>
+          <Skeleton className="ghost-input" />
+        </footer>
+      </div>
+      <aside className="discussion">
+        <header>
+          <Skeleton className="ghost-title" />
+        </header>
+        <MessageSkeleton compact />
+        <footer>
+          <Skeleton className="ghost-input" />
+        </footer>
+      </aside>
+    </div>
+  );
+}
+function ListSkeleton() {
+  return (
+    <div className="ghost-list" role="status" aria-label="正在加载列表">
+      {[0, 1, 2, 3].map((i) => (
+        <Skeleton key={i} />
+      ))}
+    </div>
+  );
+}
 function Feed({
   children,
   latest,
@@ -688,12 +755,13 @@ function Feed({
 }: {
   children: React.ReactNode;
   latest: number;
-  older?: () => Promise<void>;
+  older?: (beforeMerge: () => void) => Promise<void>;
 }) {
   const ref = useRef<HTMLDivElement>(null),
     pinned = useRef(true),
     prior = useRef(0);
-  const [unread, set] = useState(false);
+  const [unread, set] = useState(false),
+    [paging, page] = useState(false);
   const last = useRef(latest);
   useLayoutEffect(() => {
     const el = ref.current!;
@@ -719,12 +787,18 @@ function Feed({
         {older && (
           <button
             className="ghost more"
+            disabled={paging}
+            aria-busy={paging}
             onClick={() => {
-              prior.current = ref.current!.scrollHeight;
-              older().catch(report);
+              page(true);
+              older(() => {
+                prior.current = ref.current!.scrollHeight;
+              })
+                .catch(report)
+                .finally(() => page(false));
             }}
           >
-            加载更早消息
+            {paging ? <Skeleton className="ghost-action" /> : "加载更早消息"}
           </button>
         )}
         {children}
@@ -883,6 +957,7 @@ function Live({
     }>(),
     [online, count] = useState(0),
     [connected, set] = useState(false),
+    [synced, markSynced] = useState(false),
     [discussion, show] = useState(innerWidth >= 768);
   const [compact, setCompact] = useState(innerWidth < 768);
   useEffect(() => {
@@ -956,6 +1031,7 @@ function Live({
             s.disconnect();
             return;
           }
+          markSynced(true);
           set(true);
           offset.current = Date.now() - data.room.server_now;
           onSnapshot.current(data.room);
@@ -1030,14 +1106,18 @@ function Live({
   const discussionBody = (
     <>
       <Feed latest={lastComment + (sending ? 1 : 0)}>
-        {comments.length
-          ? rows
-          : !sending && (
-              <div className="empty">
-                <MessageCircle />
-                还没有评论
-              </div>
-            )}
+        {!synced ? (
+          <MessageSkeleton compact />
+        ) : comments.length ? (
+          rows
+        ) : (
+          !sending && (
+            <div className="empty">
+              <MessageCircle />
+              还没有评论
+            </div>
+          )
+        )}
         {sending && (
           <div className="comment" role="status">
             <div>
@@ -1105,21 +1185,26 @@ function Live({
             latest={r.events}
             older={
               items[0]?.event_id > 1
-                ? async () => {
+                ? async (beforeMerge) => {
                     const d = await api("sync", {
                       id,
                       before: items[0].event_id,
                     });
+                    beforeMerge();
                     itemsSet((x) => merge(x, d.events, (e) => e.event_id));
                   }
                 : undefined
             }
           >
-            {!items.length && (
-              <div className="empty">
-                <Radio />
-                等待辩手就绪
-              </div>
+            {!synced ? (
+              <MessageSkeleton />
+            ) : (
+              !items.length && (
+                <div className="empty">
+                  <Radio />
+                  等待辩手就绪
+                </div>
+              )
             )}
             <Thread items={items} />
           </Feed>
@@ -1280,7 +1365,14 @@ function App() {
   }, [r?.phase]);
   const [target, setTarget] = useState<View["kickTarget"]>();
   const [removing, setRemoving] = useState(false);
-  const refresh = () => api("rooms").then(rooms).catch(report);
+  const [listed, setListed] = useState(false),
+    [entering, switching] = useState(false);
+  const request = useRef(0);
+  const refresh = () =>
+    api("rooms")
+      .then(rooms)
+      .catch(report)
+      .finally(() => setListed(true));
   function syncRoom(next: View) {
     if (r?.id !== next.id) return;
     if (r.mine && !next.mine && !r.creator) {
@@ -1297,8 +1389,12 @@ function App() {
     setRoom(next);
   }
   async function enter(id: string) {
+    const seq = ++request.current;
+    switching(true);
+    if (panel === "nav") open("");
     try {
       const v = await api("view", { id });
+      if (seq !== request.current) return;
       setRoom(v);
       open("");
       history.replaceState(null, "", "/r/" + id);
@@ -1306,7 +1402,9 @@ function App() {
       refresh();
       return v as View;
     } catch (e) {
-      report(e);
+      if (seq === request.current) report(e);
+    } finally {
+      if (seq === request.current) switching(false);
     }
   }
   const [inviteMode, setInviteMode] = useState<
@@ -1387,23 +1485,27 @@ function App() {
         新建辩论
       </button>
       <div className="navlist">
-        {[true, false].map((joined) => (
-          <section key={String(joined)}>
-            <h4>{joined ? "我的辩论" : "我围观的"}</h4>
-            {[...(r ? [r] : []), ...list.filter((v) => v.id !== r?.id)]
-              .filter((v) => !!v.mine === joined)
-              .map((v) => (
-                <button
-                  key={v.id}
-                  className={"ghost " + (v.id === r?.id ? "chosen" : "")}
-                  onClick={() => enter(v.id)}
-                >
-                  <i className={v.phase} />
-                  <span>{v.title}</span>
-                </button>
-              ))}
-          </section>
-        ))}
+        {!listed ? (
+          <ListSkeleton />
+        ) : (
+          [true, false].map((joined) => (
+            <section key={String(joined)}>
+              <h4>{joined ? "我的辩论" : "我围观的"}</h4>
+              {[...(r ? [r] : []), ...list.filter((v) => v.id !== r?.id)]
+                .filter((v) => !!v.mine === joined)
+                .map((v) => (
+                  <button
+                    key={v.id}
+                    className={"ghost " + (v.id === r?.id ? "chosen" : "")}
+                    onClick={() => enter(v.id)}
+                  >
+                    <i className={v.phase} />
+                    <span>{v.title}</span>
+                  </button>
+                ))}
+            </section>
+          ))
+        )}
       </div>
       <div className="user">
         <b>{user?.name}</b>
@@ -1447,16 +1549,22 @@ function App() {
   return (
     <Tooltip.Provider delayDuration={150}>
       {user === undefined ? (
-        <div className="empty" role="status">
-          <i className="spin" />
-          加载中
-        </div>
+        <main className="app">
+          <nav>
+            <Skeleton className="ghost-title" />
+            <Skeleton className="ghost-input" />
+            <ListSkeleton />
+          </nav>
+          <RoomSkeleton />
+        </main>
       ) : !user ? (
         <Login done={load} mode={inviteMode} />
       ) : (
         <main className="app">
           <nav>{nav}</nav>
-          {r ? (
+          {entering ? (
+            <RoomSkeleton />
+          ) : r ? (
             <Live
               key={r.id}
               id={r.id}

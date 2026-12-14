@@ -701,11 +701,107 @@ code {
   border-radius: 50%;
   animation: rotate-wait 0.85s linear infinite;
 }
-.review,
-.modal,
-.sheet,
-[data-unread] {
-  animation: appear 0.2s ease-out;
+
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  border-radius: 7px;
+  height: 14px;
+  background: color-mix(in srgb, var(--muted) 13%, var(--bg));
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 22%,
+    color-mix(in srgb, var(--bg) 70%, transparent) 50%,
+    transparent 78%
+  );
+  animation: sweep 1.55s ease-in-out infinite;
+}
+.ghost-title {
+  width: 43%;
+  height: 20px;
+}
+.ghost-action {
+  width: 90px;
+  height: 26px;
+}
+.ghost-input {
+  height: 54px;
+  border-radius: 14px;
+}
+.ghost-list {
+  display: grid;
+  gap: 25px;
+  margin: 20px 8px;
+}
+.ghost-list > *:nth-child(even) {
+  width: 72%;
+}
+.ghost-sides {
+  display: flex;
+  gap: 18px;
+  padding: 20px;
+}
+.ghost-sides > * {
+  flex: 1;
+  height: 78px;
+  border-radius: 14px;
+}
+.ghost-feed {
+  flex: 1;
+  overflow: hidden;
+  padding: 18px 22px;
+}
+.ghost-message {
+  width: 72%;
+  margin-bottom: 28px;
+  display: grid;
+  gap: 10px;
+}
+.ghost-name {
+  width: 32%;
+  height: 11px;
+  margin-bottom: 4px;
+}
+.ghost-line {
+  width: 68%;
+}
+.ghost-message:nth-child(3) {
+  width: 61%;
+}
+.ghost-feed:not(.compact-feed) .ghost-message:nth-child(even) {
+  margin-left: auto;
+  justify-items: end;
+}
+.ghost-text {
+  width: 100%;
+}
+.compact-feed .ghost-message {
+  width: 100%;
+  margin-bottom: 24px;
+}
+.compact-feed .skeleton {
+  height: 11px;
+}
+@media (max-width: 767px) {
+  .loading-room .discussion {
+    display: none;
+  }
+  .ghost-message {
+    width: 86%;
+  }
+}
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
 }
 @keyframes rotate-wait {
   to {
@@ -715,17 +811,87 @@ code {
 @keyframes appear {
   from {
     opacity: 0;
-    transform: translateY(5px);
+    translate: 0 9px;
+  }
+}
+@keyframes lift {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+    scale: 0.965;
+  }
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    translate: 30px 0;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+    scale: 0.98;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .live:not(.loading-room),
+  .login form,
+  .home,
+  .navlist section,
+  .empty,
+  .system,
+  .feed article,
+  .comment {
+    animation: appear 0.32s ease-out;
+  }
+  .overlay {
+    animation: fade-in 0.18s ease-out;
+  }
+  .sheet,
+  .live:not(.loading-room) .discussion {
+    animation: slide-in 0.32s cubic-bezier(0.2, 0.75, 0.2, 1);
+  }
+  .review {
+    transform-origin: bottom right;
+  }
+  .review,
+  .modal,
+  .unread {
+    animation: lift 0.28s cubic-bezier(0.2, 0.85, 0.25, 1);
+  }
+  .bubble[data-unread],
+  .comment[data-unread] {
+    animation: arrive 0.35s cubic-bezier(0.15, 0.8, 0.24, 1);
+  }
+  button {
+    transition:
+      background-color 0.18s,
+      border-color 0.18s,
+      opacity 0.18s,
+      scale 0.15s;
+  }
+  button:enabled:active {
+    scale: 0.96;
+  }
+  .composer {
+    transition:
+      border-color 0.22s,
+      box-shadow 0.22s;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .review,
-  .modal,
-  .sheet,
   .spin,
+  .skeleton::after {
+    animation: none;
+  }
   .comment,
   .bubble {
-    animation: none;
     transition: none;
   }
 }

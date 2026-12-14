@@ -7,7 +7,41 @@
     <title>AI Argue · 辩论室</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="app" aria-busy="true" aria-label="正在加载">
+        <nav>
+          <div class="skeleton ghost-title"></div>
+          <div class="skeleton ghost-input"></div>
+        </nav>
+        <div class="live loading-room">
+          <div class="center">
+            <header>
+              <div class="skeleton ghost-title"></div>
+              <div class="skeleton ghost-action"></div>
+            </header>
+            <div class="ghost-sides">
+              <div class="skeleton"></div>
+              <div class="skeleton"></div>
+            </div>
+            <div class="ghost-feed">
+              <div class="ghost-message">
+                <div class="skeleton ghost-name"></div>
+                <div class="skeleton ghost-text"></div>
+                <div class="skeleton ghost-line"></div>
+              </div>
+              <div class="ghost-message">
+                <div class="skeleton ghost-name"></div>
+                <div class="skeleton ghost-text"></div>
+              </div>
+            </div>
+            <footer><div class="skeleton ghost-input"></div></footer>
+          </div>
+          <aside class="discussion">
+            <header><div class="skeleton ghost-title"></div></header>
+          </aside>
+        </div>
+      </main>
+    </div>
     <script type="module" src="/main.tsx"></script>
   </body>
 </html>

@@ -19,7 +19,26 @@ async function login(name: string, url = base, choice?: string) {
     issues.push(e.message);
     console.error(e.message);
   });
-  await p.goto(url);
+  if (name === "小林") {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await p.route(
+      "**/api/me",
+      async (route) => {
+        await pending;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await p.goto(url);
+    await p.locator(".loading-room").waitFor();
+    await p.waitForTimeout(350);
+    await p.screenshot({ path: "artifacts/skeleton-desktop.png" });
+    release();
+    await p.locator(".loading-room").waitFor({ state: "detached" });
+  } else await p.goto(url);
   if (choice) await btn(p, choice).click();
   if (name === "小林") await p.screenshot({ path: "artifacts/login.png" });
   await p.locator("input").first().fill(name);
@@ -169,8 +188,25 @@ try {
     await a.getByLabel("发言", { exact: true }).inputValue(),
     "保留草稿",
   );
+  let resume!: () => void;
+  const held = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  await a.route(
+    "**/api/ticket",
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
   await a.reload();
+  await a.locator(".center .feed .ghost-feed").waitFor();
+  await a.waitForTimeout(400);
+  await a.screenshot({ path: "artifacts/skeleton-mobile.png" });
+  resume();
   await a.getByText(/异地沟通/).waitFor();
+  assert.equal(await a.locator(".ghost-feed").count(), 0);
   await btn(a, "讨论区").click();
   await btn(a, "关闭").click();
   await one.callTool({
